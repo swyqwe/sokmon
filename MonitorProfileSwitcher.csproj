@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>MonitorProfileSwitcher</RootNamespace>
+    <AssemblyName>MonitorProfileSwitcher</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Product>Monitor Profile Switcher</Product>
+    <Description>Windows multi-monitor profilkezelő és váltó (CCD API)</Description>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+</Project>
