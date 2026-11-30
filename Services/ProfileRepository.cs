@@ -6,6 +6,15 @@ using MonitorProfileSwitcher.Models;
 
 namespace MonitorProfileSwitcher.Services;
 
+/// <summary>Az alkalmazás tartós beállításai (%AppData%\MonitorProfileSwitcher\settings.json).</summary>
+public sealed class AppSettings
+{
+    public string? LastActiveProfileName { get; set; }
+
+    /// <summary>"Light" vagy "Dark"; ha üres, a Windows alkalmazás-témáját követjük.</summary>
+    public string? Theme { get; set; }
+}
+
 /// <summary>
 /// Profilok JSON mentése, betöltése, törlése és átnevezése a
 /// %AppData%\MonitorProfileSwitcher\Profiles\ mappában.
@@ -22,11 +31,6 @@ public sealed class ProfileRepository
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
     };
-
-    private sealed class AppSettings
-    {
-        public string? LastActiveProfileName { get; set; }
-    }
 
     public ProfileRepository()
     {
@@ -47,36 +51,42 @@ public sealed class ProfileRepository
     /// <summary>Az utoljára sikeresen betöltött (és megtartott) profil neve.</summary>
     public string? LastActiveProfileName
     {
-        get
-        {
-            try
-            {
-                if (!File.Exists(SettingsFilePath))
-                {
-                    return null;
-                }
+        get => LoadSettings().LastActiveProfileName;
+        set => UpdateSettings(s => s.LastActiveProfileName = value);
+    }
 
-                var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFilePath, Encoding.UTF8), JsonOptions);
-                return settings?.LastActiveProfileName;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+    /// <summary>Az alkalmazás beállításai (settings.json). Hiba esetén alapértelmezett értékeket ad vissza.</summary>
+    public AppSettings LoadSettings()
+    {
+        try
+        {
+            if (File.Exists(SettingsFilePath))
             {
-                Debug.WriteLine($"Beállítások olvasása sikertelen: {ex}");
-                return null;
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFilePath, Encoding.UTF8), JsonOptions)
+                       ?? new AppSettings();
             }
         }
-        set
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            try
-            {
-                EnsureDirectories();
-                var json = JsonSerializer.Serialize(new AppSettings { LastActiveProfileName = value }, JsonOptions);
-                WriteAtomic(SettingsFilePath, json);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Debug.WriteLine($"Beállítások mentése sikertelen: {ex}");
-            }
+            Debug.WriteLine($"Beállítások olvasása sikertelen: {ex}");
+        }
+
+        return new AppSettings();
+    }
+
+    /// <summary>Beolvassa, módosítja és visszaírja a beállításokat (a többi mező megmarad).</summary>
+    public void UpdateSettings(Action<AppSettings> update)
+    {
+        try
+        {
+            var settings = LoadSettings();
+            update(settings);
+            EnsureDirectories();
+            WriteAtomic(SettingsFilePath, JsonSerializer.Serialize(settings, JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"Beállítások mentése sikertelen: {ex}");
         }
     }
 

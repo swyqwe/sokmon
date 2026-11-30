@@ -28,6 +28,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         _repository = new ProfileRepository();
         _displayService = new DisplayService();
+        ThemeManager.Initialize(_repository);
 
         _menu = new ContextMenuStrip { ShowCheckMargin = true, ShowImageMargin = false };
         _menu.Opening += (_, _) => RebuildMenu();

@@ -21,7 +21,7 @@ internal sealed class SaveProfileDialog : Form
         StartPosition = FormStartPosition.CenterParent;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9F);
+        Font = new Font("Segoe UI", 11F);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(12);
@@ -39,7 +39,7 @@ internal sealed class SaveProfileDialog : Form
         _nameTextBox = new TextBox
         {
             Text = initialName,
-            Width = 360,
+            Width = 420,
             MaxLength = MaxNameLength,
             Margin = new Padding(0, 0, 0, 4),
         };
@@ -48,7 +48,7 @@ internal sealed class SaveProfileDialog : Form
         _errorLabel = new Label
         {
             AutoSize = true,
-            ForeColor = Color.Firebrick,
+            ForeColor = ThemeManager.Palette.Error,
             Margin = new Padding(0, 0, 0, 8),
         };
 
@@ -75,6 +75,7 @@ internal sealed class SaveProfileDialog : Form
         AcceptButton = okButton;
         CancelButton = cancelButton;
 
+        ThemeManager.Apply(this);
         ResumeLayout(false);
         PerformLayout();
     }

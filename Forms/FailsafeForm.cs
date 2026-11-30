@@ -36,7 +36,7 @@ internal sealed class FailsafeForm : Form
         StartPosition = FormStartPosition.Manual;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 10F);
+        Font = new Font("Segoe UI", 11F);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(16);
@@ -54,7 +54,7 @@ internal sealed class FailsafeForm : Form
             Text = $"A(z) „{profileName}” profil alkalmazva.",
             AutoSize = true,
             MaximumSize = new Size(460, 0),
-            Font = new Font("Segoe UI", 11F, FontStyle.Bold),
+            Font = new Font("Segoe UI", 12.5F, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 8),
         };
 
@@ -68,13 +68,13 @@ internal sealed class FailsafeForm : Form
         _countdownLabel = new Label
         {
             AutoSize = true,
-            ForeColor = Color.FromArgb(160, 60, 0),
+            ForeColor = ThemeManager.Palette.Warning,
             Margin = new Padding(0, 0, 0, 8),
         };
 
         _progressBar = new ProgressBar
         {
-            Width = 460,
+            Width = 500,
             Height = 14,
             Minimum = 0,
             Maximum = _totalSeconds * 1000,
@@ -95,10 +95,10 @@ internal sealed class FailsafeForm : Form
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Width = 460,
+                Width = 500,
                 Height = 90,
                 Text = "Figyelmeztetések:\r\n• " + string.Join("\r\n• ", warnings),
-                BackColor = Color.FromArgb(255, 248, 225),
+                Tag = ThemeManager.WarningTag,
                 Margin = new Padding(0, 0, 0, 12),
                 TabStop = false,
             };
@@ -138,6 +138,7 @@ internal sealed class FailsafeForm : Form
         _timer.Tick += OnTimerTick;
 
         UpdateCountdown();
+        ThemeManager.Apply(this);
         ResumeLayout(false);
         PerformLayout();
     }

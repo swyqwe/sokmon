@@ -24,6 +24,7 @@ internal sealed class MainForm : Form
     private readonly Button _deleteButton;
     private readonly Button _openFolderButton;
     private readonly Button _refreshButton;
+    private readonly Button _themeButton;
     private readonly MonitorLayoutPanel _preview;
     private readonly ListView _details;
     private readonly ToolStripStatusLabel _statusLabel;
@@ -31,6 +32,7 @@ internal sealed class MainForm : Form
 
     private DisplayProfile? _currentState;
     private bool _busy;
+    private bool _statusIsError;
 
     private sealed class ProfileListItem
     {
@@ -63,10 +65,10 @@ internal sealed class MainForm : Form
         Icon = TrayApplicationContext.AppIcon;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new Font("Segoe UI", 9F);
+        Font = new Font("Segoe UI", 11F);
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(1200, 820);
-        MinimumSize = new Size(820, 560);
+        Size = new Size(1320, 900);
+        MinimumSize = new Size(920, 620);
         KeyPreview = true;
 
         // --- Bal oldali panel: profillista és gombok ---
@@ -74,8 +76,8 @@ internal sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             IntegralHeight = false,
-            Font = new Font("Segoe UI", 10F),
-            ItemHeight = 22,
+            Font = new Font("Segoe UI", 12F),
+            BorderStyle = BorderStyle.FixedSingle,
         };
         _profileList.SelectedIndexChanged += (_, _) => UpdateSelection();
         _profileList.DoubleClick += async (_, _) => await ActivateSelectedAsync();
@@ -87,6 +89,8 @@ internal sealed class MainForm : Form
         _deleteButton = CreateButton("Törlés", (_, _) => DeleteSelected());
         _openFolderButton = CreateButton("Profilok mappa megnyitása", (_, _) => OpenProfilesFolder());
         _refreshButton = CreateButton("Frissítés (F5)", (_, _) => RefreshAll());
+        _themeButton = CreateButton(string.Empty, (_, _) => ThemeManager.Toggle());
+        _themeButton.Margin = new Padding(0, 12, 0, 6);
 
         var buttonPanel = new TableLayoutPanel
         {
@@ -97,7 +101,7 @@ internal sealed class MainForm : Form
             Padding = new Padding(0, 6, 0, 0),
         };
         buttonPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        foreach (var button in new[] { _activateButton, _saveNewButton, _renameButton, _deleteButton, _openFolderButton, _refreshButton })
+        foreach (var button in new[] { _activateButton, _saveNewButton, _renameButton, _deleteButton, _openFolderButton, _refreshButton, _themeButton })
         {
             buttonPanel.Controls.Add(button);
         }
@@ -110,7 +114,7 @@ internal sealed class MainForm : Form
         {
             Text = "Mentett profilok",
             AutoSize = true,
-            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+            Font = new Font("Segoe UI", 12F, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 6),
         }, 0, 0);
         leftLayout.Controls.Add(_profileList, 0, 1);
@@ -139,19 +143,23 @@ internal sealed class MainForm : Form
             GridLines = true,
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
             MultiSelect = false,
+            OwnerDraw = true, // a fejléc sötét témában saját rajzolású
         };
-        AddColumn("#", 32);
-        AddColumn("Állapot", 90);
-        AddColumn("Név", 180);
-        AddColumn("Elsődleges", 75);
-        AddColumn("Felbontás", 90);
-        AddColumn("Pozíció", 100);
-        AddColumn("Frissítés", 75);
-        AddColumn("DPI", 55);
-        AddColumn("Elforgatás", 70);
-        AddColumn("EDID", 85);
-        AddColumn("Csatlakoztatva", 95);
-        AddColumn("Eszköz-útvonal", 420);
+        _details.DrawColumnHeader += OnDetailsDrawColumnHeader;
+        _details.DrawItem += (_, e) => e.DrawDefault = true;
+        _details.DrawSubItem += (_, e) => e.DrawDefault = true;
+        AddColumn("#", 40);
+        AddColumn("Állapot", 110);
+        AddColumn("Név", 200);
+        AddColumn("Elsődleges", 95);
+        AddColumn("Felbontás", 110);
+        AddColumn("Pozíció", 120);
+        AddColumn("Frissítés", 90);
+        AddColumn("DPI", 65);
+        AddColumn("Elforgatás", 95);
+        AddColumn("EDID", 100);
+        AddColumn("Csatlakoztatva", 120);
+        AddColumn("Eszköz-útvonal", 480);
 
         var detailsGroup = new GroupBox { Text = "Monitorok adatai", Dock = DockStyle.Fill, Padding = new Padding(6) };
         detailsGroup.Controls.Add(_details);
@@ -188,11 +196,13 @@ internal sealed class MainForm : Form
         // A SplitContainer méreteit a végleges ablakméret ismeretében állítjuk be.
         Load += (_, _) =>
         {
-            mainSplit.SplitterDistance = Math.Max(200, mainSplit.Height - LogicalToDeviceUnits(210));
-            topSplit.SplitterDistance = LogicalToDeviceUnits(290);
+            mainSplit.SplitterDistance = Math.Max(200, mainSplit.Height - LogicalToDeviceUnits(250));
+            topSplit.SplitterDistance = LogicalToDeviceUnits(340);
+            ApplyTheme();
             RefreshAll();
         };
 
+        ThemeManager.ThemeChanged += OnThemeChanged;
         _context.ProfilesChanged += OnProfilesChanged;
         _context.DisplayConfigurationChanged += OnDisplayConfigurationChanged;
         SystemEvents.DisplaySettingsChanged += OnSystemDisplaySettingsChanged;
@@ -203,7 +213,7 @@ internal sealed class MainForm : Form
             {
                 Text = text,
                 Dock = DockStyle.Fill,
-                Height = 32,
+                Height = 38,
                 Margin = new Padding(0, 0, 0, 6),
             };
             button.Click += handler;
@@ -286,7 +296,8 @@ internal sealed class MainForm : Form
         _statusLabel.Text = messages.Count > 0
             ? string.Join("  |  ", messages)
             : $"{profiles.Count} profil • {_currentState?.EnabledCount ?? 0} aktív / {_currentState?.Monitors.Count ?? 0} csatlakoztatott monitor • Mappa: {_repository.ProfilesDirectory}";
-        _statusLabel.ForeColor = messages.Count > 0 ? Color.Firebrick : SystemColors.ControlText;
+        _statusIsError = messages.Count > 0;
+        _statusLabel.ForeColor = _statusIsError ? ThemeManager.Palette.Error : ThemeManager.Palette.Text;
     }
 
     private void UpdateSelection()
@@ -352,11 +363,11 @@ internal sealed class MainForm : Form
 
                 if (isMissing)
                 {
-                    item.ForeColor = Color.Firebrick;
+                    item.ForeColor = ThemeManager.Palette.Error;
                 }
                 else if (!m.IsEnabled)
                 {
-                    item.ForeColor = Color.Gray;
+                    item.ForeColor = ThemeManager.Palette.MutedText;
                 }
                 else if (m.IsPrimary)
                 {
@@ -509,6 +520,50 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (IsHandleCreated && !IsDisposed)
+        {
+            ApplyTheme();
+        }
+    }
+
+    private void ApplyTheme()
+    {
+        ThemeManager.Apply(this);
+        _themeButton.Text = ThemeManager.IsDark ? "☀  Világos téma" : "☾  Sötét téma";
+        _details.GridLines = !ThemeManager.IsDark; // a rácsvonalak színe nem állítható, sötétben zavaró
+        _statusLabel.ForeColor = _statusIsError ? ThemeManager.Palette.Error : ThemeManager.Palette.Text;
+        UpdateSelection(); // a táblázat sorainak színei a témától függenek
+        _details.Invalidate();
+        _preview.Invalidate();
+    }
+
+    private void OnDetailsDrawColumnHeader(object? sender, DrawListViewColumnHeaderEventArgs e)
+    {
+        if (!ThemeManager.IsDark)
+        {
+            e.DrawDefault = true;
+            return;
+        }
+
+        var palette = ThemeManager.Palette;
+        using (var back = new SolidBrush(palette.HeaderBack))
+        {
+            e.Graphics.FillRectangle(back, e.Bounds);
+        }
+
+        using (var border = new Pen(palette.Border))
+        {
+            e.Graphics.DrawLine(border, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom - 1);
+            e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+        }
+
+        var textBounds = Rectangle.Inflate(e.Bounds, -6, 0);
+        TextRenderer.DrawText(e.Graphics, e.Header?.Text, _details.Font, textBounds, palette.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+    }
+
     private void OnProfilesChanged(object? sender, EventArgs e)
     {
         if (!_busy && IsHandleCreated && !IsDisposed)
@@ -540,6 +595,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        ThemeManager.ThemeChanged -= OnThemeChanged;
         SystemEvents.DisplaySettingsChanged -= OnSystemDisplaySettingsChanged;
         _context.ProfilesChanged -= OnProfilesChanged;
         _context.DisplayConfigurationChanged -= OnDisplayConfigurationChanged;
@@ -551,6 +607,7 @@ internal sealed class MainForm : Form
     {
         if (disposing)
         {
+            ThemeManager.ThemeChanged -= OnThemeChanged;
             SystemEvents.DisplaySettingsChanged -= OnSystemDisplaySettingsChanged;
             _displayChangeTimer.Dispose();
         }
@@ -567,10 +624,8 @@ internal sealed class MainForm : Form
 /// </summary>
 internal sealed class MonitorLayoutPanel : Panel
 {
-    private static readonly Color BackgroundColor = Color.FromArgb(30, 33, 40);
     private static readonly Color PrimaryFill = Color.FromArgb(0, 120, 215);
     private static readonly Color ActiveFill = Color.FromArgb(52, 101, 150);
-    private static readonly Color InactiveFill = Color.FromArgb(70, 72, 78);
     private static readonly Color MissingBorder = Color.FromArgb(235, 80, 70);
 
     private DisplayProfile? _profile;
@@ -582,7 +637,7 @@ internal sealed class MonitorLayoutPanel : Panel
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         DoubleBuffered = true;
-        BackColor = BackgroundColor;
+        BackColor = ThemeManager.Palette.PreviewBack;
     }
 
     public void SetProfile(DisplayProfile? profile, HashSet<MonitorConfig>? missing, string subtitle)
@@ -599,7 +654,9 @@ internal sealed class MonitorLayoutPanel : Panel
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        g.Clear(BackgroundColor);
+        var palette = ThemeManager.Palette;
+        BackColor = palette.PreviewBack;
+        g.Clear(palette.PreviewBack);
 
         var area = Rectangle.Inflate(ClientRectangle, -Px(12), -Px(10));
         if (area.Width < 40 || area.Height < 40)
@@ -607,10 +664,10 @@ internal sealed class MonitorLayoutPanel : Panel
             return;
         }
 
-        using var subtitleFont = new Font("Segoe UI", Px(13), FontStyle.Bold, GraphicsUnit.Pixel);
+        using var subtitleFont = new Font("Segoe UI", Px(15), FontStyle.Bold, GraphicsUnit.Pixel);
         if (!string.IsNullOrEmpty(_subtitle))
         {
-            using var subtitleBrush = new SolidBrush(Color.FromArgb(200, 210, 225));
+            using var subtitleBrush = new SolidBrush(palette.PreviewTitle);
             g.DrawString(_subtitle, subtitleFont, subtitleBrush, area.Location);
             var h = (int)Math.Ceiling(subtitleFont.GetHeight(g)) + Px(8);
             area = Rectangle.FromLTRB(area.Left, area.Top + h, area.Right, area.Bottom);
@@ -675,13 +732,13 @@ internal sealed class MonitorLayoutPanel : Panel
 
     private void DrawInactiveStrip(Graphics g, Rectangle strip, List<MonitorConfig> inactive, List<MonitorConfig> all)
     {
-        using (var separator = new Pen(Color.FromArgb(70, 75, 85), 1f) { DashStyle = DashStyle.Dot })
+        using (var separator = new Pen(ThemeManager.Palette.PreviewSeparator, 1f) { DashStyle = DashStyle.Dot })
         {
             g.DrawLine(separator, strip.Left, strip.Top, strip.Right, strip.Top);
         }
 
-        using var labelFont = new Font("Segoe UI", Px(11), FontStyle.Regular, GraphicsUnit.Pixel);
-        using var labelBrush = new SolidBrush(Color.FromArgb(150, 155, 165));
+        using var labelFont = new Font("Segoe UI", Px(13), FontStyle.Regular, GraphicsUnit.Pixel);
+        using var labelBrush = new SolidBrush(ThemeManager.Palette.PreviewMuted);
         const string label = "Kikapcsolt monitorok – fizikailag csatlakoztatva, de ebben a profilban letiltva";
         g.DrawString(label, labelFont, labelBrush, strip.Left, strip.Top + Px(4));
 
@@ -735,9 +792,9 @@ internal sealed class MonitorLayoutPanel : Panel
         }
         else
         {
-            using var fill = new SolidBrush(Color.FromArgb(140, InactiveFill));
+            using var fill = new SolidBrush(Color.FromArgb(140, ThemeManager.Palette.InactiveFill));
             g.FillPath(fill, path);
-            using var border = new Pen(Color.FromArgb(150, 150, 150), Px(1.5f)) { DashStyle = DashStyle.Dash };
+            using var border = new Pen(ThemeManager.Palette.InactiveBorder, Px(1.5f)) { DashStyle = DashStyle.Dash };
             g.DrawPath(border, path);
         }
 
@@ -783,7 +840,7 @@ internal sealed class MonitorLayoutPanel : Panel
 
         var textArea = RectangleF.Inflate(rect, -Px(6), -Px(4));
         var fontPx = Math.Min(textArea.Height / (lines.Count * 1.45f), textArea.Width / 13f);
-        fontPx = Math.Clamp(fontPx, 7f, Px(17));
+        fontPx = Math.Clamp(fontPx, 7f, Px(19));
         if (textArea.Height < fontPx * 1.2f)
         {
             return;
@@ -791,7 +848,7 @@ internal sealed class MonitorLayoutPanel : Panel
 
         using var regular = new Font("Segoe UI", fontPx, FontStyle.Regular, GraphicsUnit.Pixel);
         using var bold = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var textBrush = new SolidBrush(m.IsEnabled ? Color.White : Color.FromArgb(200, 200, 200));
+        using var textBrush = new SolidBrush(m.IsEnabled ? Color.White : ThemeManager.Palette.InactiveText);
         using var warnBrush = new SolidBrush(Color.FromArgb(255, 200, 190));
         using var format = new StringFormat
         {
@@ -819,8 +876,8 @@ internal sealed class MonitorLayoutPanel : Panel
 
     private void DrawCenteredText(Graphics g, Rectangle area, string text)
     {
-        using var font = new Font("Segoe UI", Px(13), FontStyle.Italic, GraphicsUnit.Pixel);
-        using var brush = new SolidBrush(Color.FromArgb(150, 155, 165));
+        using var font = new Font("Segoe UI", Px(15), FontStyle.Italic, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(ThemeManager.Palette.PreviewMuted);
         using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(text, font, brush, area, format);
     }
